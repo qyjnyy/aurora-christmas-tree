@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#050b20">
+<link rel="icon" href="data:,"><title>Merry Christmas · 极光圣诞树</title><meta name="description" content="轻触雪夜，听见星光。祝你圣诞快乐！">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body,canvas{margin:0;position:fixed;inset:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none;touch-action:none;user-select:none}
+body{background:radial-gradient(ellipse at 50% 70%,#143352,#050b20 65%,#030419);font:13px system-ui;color:#eefaff}
+nav{position:fixed;z-index:2;right:calc(16px + env(safe-area-inset-right));top:calc(16px + env(safe-area-inset-top));display:flex;gap:9px;transition:opacity .25s}
+nav.off{opacity:0;pointer-events:none}
+button{border:1px solid #c6eaff3d;background:#07132c66;backdrop-filter:blur(14px);border-radius:30px;height:40px;color:inherit;font:inherit;display:flex;align-items:center;justify-content:center;gap:9px;padding:0 15px;letter-spacing:1px;cursor:pointer}
+button:active{background:#45719866}#music,#hide{width:40px;padding:0}i{width:13px;height:13px;border-radius:50%;background:linear-gradient(135deg,#70ffde,#76b2ff,#fd90ea);box-shadow:0 0 10px #79dfff77}
+#music[aria-pressed=true]{color:#ffe1a5;border-color:#ffdd8877;background:#8158104a}#music[aria-pressed=true] .slash{display:none}#err{position:absolute;top:46%;width:100%;text-align:center;line-height:2}
+@media(max-width:600px) and (max-height:740px){nav{top:max(7px,env(safe-area-inset-top));right:10px}button{height:35px;font-size:12px}#music,#hide{width:35px}}</style></head>
+<body>
+<canvas id="world" aria-label="星空与极光下的粒子圣诞树"></canvas>
+<audio id="noel" preload="metadata" loop playsinline src="night.mp3"></audio><nav><button id="music" aria-label="播放音乐" aria-pressed="false" title="播放音乐"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 17V6l11-2v11M9 10l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/><path class="slash" d="M3 3l18 18"/></svg></button><button id="theme" title="切换光效"><i></i><span>极光夜</span></button><button id="hide" aria-label="隐藏按钮，轻点画面恢复" title="隐藏按钮，轻点画面恢复"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 9q10 12 20 0M5 12l-2 3m7-1-1 4m6-4 1 4m3-6 2 3"/></svg></button></nav>
+<script>
+'use strict';
+const canvas=document.querySelector('canvas'),nav=document.querySelector('nav');
+const music=document.getElementById('music'),track=document.getElementById('noel');
+track.volume=.62;
+let wanted=false,started=false;
+function reflect(){
+ const on=!track.paused;
+ music.setAttribute('aria-pressed',String(on));music.title=on?'暂停音乐':'播放音乐';music.setAttribute('aria-label',music.title)
+}
+track.onplaying=track.onpause=reflect;
+function play(){wanted=true;started=true;track.play().catch(()=>{reflect()})}
+music.onclick=()=>{if(track.paused)play();else{wanted=false;track.pause()}};
+canvas.addEventListener('click',()=>{if(!started&&!nav.classList.contains('off'))play()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)track.pause();else if(wanted)play()});
+window.addEventListener('pagehide',()=>track.pause());
+window.addEventListener('pageshow',()=>{if(wanted&&!document.hidden)play()});
+const lib=['build/three.min','examples/js/shaders/CopyShader','examples/js/shaders/LuminosityHighPassShader','examples/js/postprocessing/EffectComposer','examples/js/postprocessing/ShaderPass','examples/js/postprocessing/RenderPass','examples/js/postprocessing/UnrealBloomPass'];
+const mirrors=['https://cdn.jsdelivr.net/npm/three@0.146.0/','https://unpkg.com/three@0.146.0/','https://registry.npmmirror.com/three/0.146.0/files/'];
+function fetchScript(n,k=0){
+ return new Promise((ok,no)=>{
+ const s=document.createElement('script');s.src=mirrors[k]+lib[n]+'.js';s.async=false;
+ s.onload=ok;s.onerror=()=>k+1<mirrors.length?ok(fetchScript(n,k+1)):no(Error('CDN'));document.head.append(s);
+ });
+}
+lib.forEach(n=>{const l=document.createElement('link');l.rel='preload';l.as='script';l.href=mirrors[0]+n+'.js';document.head.append(l)});
+(async()=>{for(let i=0;i<lib.length;i++)await fetchScript(i);init(THREE)})().catch(e=>{console.error(e);nav.style.display="none";document.body.insertAdjacentHTML('beforeend','<div id="err">'+(e.message==='CDN'?'未能连接 Three.js CDN，请联网后刷新':'无法启动 3D 场景，请用支持 WebGL 的浏览器打开')+'</div>')});
+function init(T){
+const pi=Math.PI,TAU=2*pi,{sin,cos,pow,abs,max,min,sqrt,exp}=Math;
+let seed=413225;const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296),g=()=>rand()+rand()+rand()-1.5;
+const touch=matchMedia('(pointer:coarse)').matches, low=(navigator.deviceMemory||8)<=4||(navigator.hardwareConcurrency||8)<=4;
+const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
+renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;renderer.outputEncoding=T.sRGBEncoding;
+const scene=new T.Scene(),cam=new T.PerspectiveCamera(36,1,.1,110),tree=new T.Group(),crown=new T.Group(),lake=new T.Group();
+scene.add(tree,crown,lake);
+const U={time:{value:0},px:{value:1},ratio:{value:1},turn:{value:0},line:{value:.205},ice:{value:0},gold:{value:0},density:{value:1}};
+const defs='uniform float time,px,ratio,turn,line,ice,gold,density;\n';
+const hdr=renderer.capabilities.isWebGL2&&renderer.extensions.has('EXT_color_buffer_float');
+const rt=new T.WebGLRenderTarget(8,8,{type:hdr?T.HalfFloatType:T.UnsignedByteType});
+if(hdr&&!touch&&!low)rt.samples=2;
+const composer=new T.EffectComposer(renderer,rt);
+composer.addPass(new T.RenderPass(scene,cam));
+const bloom=new T.UnrealBloomPass(new T.Vector2(64,64),.49,.45,hdr?.76:.68);composer.addPass(bloom);
+const finish=new T.ShaderPass({uniforms:{tDiffuse:{value:null},stepUV:{value:new T.Vector2()}},
+vertexShader:'varying vec2 uv0;void main(){uv0=uv;gl_Position=vec4(position.xy,0.,1.);}',
+fragmentShader:`uniform sampler2D tDiffuse; uniform vec2 stepUV; varying vec2 uv0;
+void main(){vec3 c=texture2D(tDiffuse,uv0).rgb;
+vec2 d=stepUV*.56;
+vec3 m=.25*(texture2D(tDiffuse,uv0+d).rgb+texture2D(tDiffuse,uv0-d).rgb+texture2D(tDiffuse,uv0+vec2(d.x,-d.y)).rgb+texture2D(tDiffuse,uv0+vec2(-d.x,d.y)).rgb);
+c=mix(c,m,.18*smoothstep(.06,.55,length(m-c)));
+gl_FragColor=vec4(c*(1.-.20*dot(uv0-.5,uv0-.5)),1.);
+#include <tonemapping_fragment>
+#include <encodings_fragment>
+}`});composer.addPass(finish);
+// Polar sky, light curtains and lake. Linear radiance until the final pass.
+const bg=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({depthTest:false,depthWrite:false,uniforms:U,
+vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,1.,1.);}',
+fragmentShader:defs+`varying vec2 v;
+float hash(float x){return fract(sin(mod(x,611.)*47.31)*3984.56);}
+float noise(float x){float f=fract(x);return mix(hash(floor(x)),hash(floor(x)+1.),f*f*(3.-2.*f));}
+float bell(float a){return exp(-a*a);}
+void main(){
+float y=v.y,x=(v.x-.5)*ratio,ang=x+turn*.33,t=time*.13;
+float water=max(line-y,0.);
+float wave=sin(y*750.+2.*sin(x*18.+time)+4.*noise(y*800.))*noise(y*1357.+time*.55);
+float h=abs(y-line)+water*.2+step(y,line)*wave*.009;
+vec3 sky=mix(vec3(.016,.041,.11),vec3(.0016,.003,.017),smoothstep(0.,.58,h));
+sky+=vec3(.006,.009,.025)*bell((h-.21)*7.);
+vec3 au=vec3(0.);
+for(int i=0;i<3;i++){
+float k=float(i),q=ang*5.8+k*2.4+t*.55;
+float w=sin(q+sin(q*1.27+t)*.72)+.42*sin(q*2.7-t);
+float b=.42+.082*w+.055*k+.023*sin(q*4.+t);
+float u=h-b;
+float beam=.36+.40*noise(q*15.+t)+.20*noise(q*42.+t)+.13*noise(q*114.);
+float f=exp(-abs(u)*mix(52.,8.,smoothstep(-.02,.025,u)))*smoothstep(-.055,.025,u);
+vec3 c=mix(vec3(.008,.58,.44),vec3(.055,.18,.68),smoothstep(-.04,.15,u+.048*w));
+c=mix(c,vec3(.46,.065,.46),smoothstep(.075,.26,u+.08*sin(q*.56)));
+au+=c*f*beam*(.63+.32*sin(q*.68+time*.18));
+}
+au*=.10+.90*smoothstep(.06,max(.08,min(.45,ratio*.46)),abs(x));
+sky+=au;
+sky=mix(sky,sky.bgr*vec3(.32,1.05,2.)+vec3(.0,.02,.08),gold*.58);
+sky=mix(sky,vec3(.16,.58,1.)*dot(sky,vec3(.26,.67,.22)),ice*.74);
+if(y<line){
+sky*=vec3(.44,.57,.66)*(.55+.27*wave)*exp(-water*4.);
+sky+=(vec3(.065,.157,.25)+gold*vec3(.19,.045,-.14))*exp(-abs(x+wave*.028)*6.)*(.32+.68*pow(max(wave,0.),3.));
+sky+=vec3(.012,.022,.048)*exp(-water*6.);
+}
+gl_FragColor=vec4(sky,1.);
+}`}));
+bg.frustumCulled=false;bg.renderOrder=-20;scene.add(bg);
+// Jagged, moonlit peaks, a dark spruce shoreline and broken reflected silhouettes.
+function ridge(){
+const c=document.createElement('canvas');c.width=4096;c.height=512;const ctx=c.getContext('2d'),W=c.width;
+for(let j=0;j<3;j++){
+ let heights=[];
+ for(let i=0;i<=W;i+=64)heights.push(42+(1-j*.29)*(48+rand()*204+52*cos(i*.016+j)));
+ let a=[];
+ for(let i=0;i<W;i++){let n=i>>6;a[i]=heights[n]+(heights[n+1]-heights[n])*(i%64)/64+g()*3+sin(i*.22)*3+sin(i*.64)*1.2+sin(i*.056)*9}
+ for(let i=0;i<W;i++){
+ let h=a[i],s=(a[max(0,i-16)]-a[min(i+16,W-1)])/49,lit=min(1,max(0,.45+.38*s+.17*sin(i*.1)));
+ let grad=ctx.createLinearGradient(0,512-h,0,512);
+ grad.addColorStop(0,`rgb(${30+lit*62-j*13},${54+lit*77-j*18},${89+lit*82-j*25})`);
+ grad.addColorStop(1,'#08142a');ctx.fillStyle=grad;ctx.beginPath();ctx.moveTo(i,512-h);ctx.lineTo(i+2,512-h);ctx.lineTo(i+82,514);ctx.lineTo(i+77,514);ctx.fill();
+ if(j<2&&lit>.34){ctx.fillStyle='rgba(185,222,255,'+lit*.28+')';ctx.beginPath();ctx.moveTo(i,512-h);ctx.lineTo(i+2,512-h);ctx.lineTo(i+28,512-h+lit*64);ctx.fill()}
+ }}
+ctx.fillStyle='#050e20';
+for(let i=0;i<W;i+=2){let h=10+rand()*28+11*sin(i*.024);ctx.beginPath();ctx.moveTo(i-6,512);ctx.lineTo(i,512-h);ctx.lineTo(i+5,512);ctx.fill()}
+return new T.CanvasTexture(c)}
+const mts=ridge();mts.encoding=T.sRGBEncoding;
+const mountain=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({uniforms:{...U,map:{value:mts}},transparent:true,depthWrite:false,depthTest:false,
+vertexShader:bg.material.vertexShader,fragmentShader:defs+`varying vec2 v;uniform sampler2D map;
+void main(){float dy=v.y-line;float x=(v.x-.5)*ratio;float w=step(dy,0.);
+float n=sin(dy*807.+sin(192.*dy+time)+x*22.+time);
+vec2 p=vec2(.06+.91*abs(mod(.52+.44*x+.12*turn+w*n*.003,2.)-1.),abs(dy)*3.5+w*.013*n);
+if(p.y>1.)discard;
+vec4 a=texture2D(map,p);a.rgb*=mix(.78,.30,w);a.a*=1.-w*.72;
+gl_FragColor=a;}`}));
+mountain.frustumCulled=false;mountain.renderOrder=-19;scene.add(mountain);
+// All particle batches use one time uniform. Randomized order lets drawRange thin them evenly.
+const groups=[];
+function batch(parent,data,body,order=1,screen=false,adaptive=false){
+ const geo=new T.BufferGeometry(),buf=new T.InterleavedBuffer(new Float32Array(data),7);
+ geo.setAttribute('position',new T.InterleavedBufferAttribute(buf,3,0));
+ geo.setAttribute('attr',new T.InterleavedBufferAttribute(buf,4,3));
+ const mat=new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,depthTest:!screen,blending:T.AdditiveBlending,
+ vertexShader:defs+`attribute vec4 attr;varying vec3 col;varying float flare;
+ void main(){vec3 p=position;float r=attr.x,s=attr.y,a=attr.z,b=attr.w;vec3 c=vec3(1.);flare=0.;
+ ${body}
+ col=c;
+ ${screen?'gl_Position=vec4(p.xy*2.-1.,.99,1.);':'vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;s*=15./max(1.,-mv.z);'}
+ gl_PointSize=clamp(s*px,1.,120.);}
+ `,fragmentShader:`varying vec3 col;varying float flare;void main(){
+ vec2 v=abs(gl_PointCoord*2.-1.);float d=dot(v,v);if(d>1.)discard;
+ float f=exp(-5.2*d)*.72+exp(-24.*d)*.78+.052*(1.-d);
+ if(flare>.0)f+=flare*(exp(-min(v.x,v.y)*50.)*pow(1.-sqrt(d),2.)+exp(-180.*d));
+ gl_FragColor=vec4(col*f,1.);}`});
+ const points=new T.Points(geo,mat);points.frustumCulled=false;points.renderOrder=order;parent.add(points);
+ if(adaptive)groups.push([geo,data.length/7]);return points;
+}
+let data=[];
+for(let i=0;i<2350;i++)data.push(rand(),rand(),rand(),rand(),1+rand()**4*4,rand(),rand());
+batch(scene,data,`p.x=fract(p.x-turn*.04*(1.+a));float tw=.55+.4*sin(time*(.55+a)+r*86.);
+c=mix(vec3(.37,.58,1.),vec3(1.,.87,.65),b*b)*tw*(.32+a)*smoothstep(line,line+.09,p.y);
+if(b>.978){flare=1.;s*=3.;}`,-21,true);
+data=[];
+for(let i=0;i<82;i++){
+ let x=rand();for(let j=0;j<6;j++)data.push(x+g()*.010,rand()*.011,0,rand(),2+rand()*4,rand(),rand());
+}
+batch(scene,data,`p.x=fract(p.x-turn*.27/max(ratio,.2));p.y+=line+.002;
+c=vec3(1.,.54,.18)*(.6+.38*sin(18.*r+time))*(.4+a);
+if(b<.27){p.y=line-r*.047;p.x+=.002*sin(time+26.*r);c*=.25;}`,-12,true);
+const H=6.08,rad=y=>3.12*pow(max(.001,1-y/H),.89)+.013;
+data=[];
+for(let i=0;i<93000;i++){
+ let t=rand()**1.38,ang=rand()*TAU,phase=13*t+.115*sin(ang*3+t*7)+.052*sin(ang*8-t*20)+.045*sin(ang*18);
+ let fold=phase-Math.floor(phase),edge=pow(1-fold,2.4),tip=pow(rand(),.68);
+ let y=H*t+g()*.05,br=.866+.108*edge+.038*sin(ang*17+Math.floor(phase)*1.8)+g()*.047;
+ let radius=rad(y)*(br*(.91+.09*tip)+g()*.05);
+ if(rand()<.12)radius*=rand();
+ let w=rand(),snow=.11+1.10*edge+.065*sin(ang*21+t*90);
+ data.push(radius*cos(ang),y,radius*sin(ang),rand(),1.92+w**3*3.38,snow,rand());
+}
+batch(tree,data,`float t=p.y/6.08;
+float glow=exp(-pow(abs(t-fract(time*.105)*1.32+.16)*13.,2.));
+float tw=.73+.23*sin(6.28*r+time*(1.+b*3.))+.09*sin(time*1.48);
+c=mix(vec3(.014,.10,.46),vec3(.125,.41,1.),b);
+c=mix(c,vec3(.53,.82,1.),clamp(a*.77,0.,1.));
+c=mix(c,vec3(1.,.47+.38*b,.12+.40*a),gold*.85);
+c*=tw*(.16+a*a*1.28+.075*glow)*(1.+.75*glow)*density;
+float facing=(normalMatrix*vec3(normalize(p.xz).x,0.,normalize(p.xz).y)).z;
+c*=.19+1.18*smoothstep(-.15,.86,facing);
+p.xz*=1.+.006*sin(time*1.35+t*5.);
+if(r>.995){flare=1.;s*=2.85;c*=1.8+1.35*sin(time*3.+b*20.);}
+`,1,false,true);
+// A depth core keeps the back spiral behind the branches.
+const core=new T.Mesh(new T.ConeGeometry(2.36,H,64),new T.ShaderMaterial({transparent:true,depthWrite:true,vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`varying vec2 v;void main(){float band=sin(v.y*79.+sin(v.x*24.)+sin(v.x*83.)*.43);gl_FragColor=vec4(vec3(.003,.015,.049)+vec3(.003,.012,.031)*band,1.);}`}));
+core.renderOrder=-4;core.position.y=H/2;tree.add(core);
+const goldLight='vec3 champ=mix(vec3(1.,.64,.26),vec3(.34,.85,1.),ice);';
+data=[];
+for(let i=0;i<17300;i++){
+ let t=rand(),ang=t*TAU*5.36+.82,y=.13+t*5.77;
+ let fuzzy=rand()<.76?.008:.086,d=rad(y)*1.02+.078+g()*fuzzy;
+ data.push(cos(ang)*d,y+g()*fuzzy,sin(ang)*d,rand(),1.86+rand()*2.54,t,fuzzy);
+}
+batch(tree,data,goldLight+`
+float trail=fract(a*5.-time*.38);float power=pow(1.-trail,10.);
+c=champ*(b<.02?.64:.19)*(.72+.3*r+power*3.);
+if(r>.982){s*=3.8;flare=1.;c*=2.;}
+p.y+=.017*sin(time*1.8+a*25.);`,3);
+data=[];
+for(let i=0;i<345;i++){
+ let y=.1+rand()**1.3*5.8,d=rad(y)*(.78+rand()*.19),a=rand()*TAU;
+ data.push(cos(a)*d,y,sin(a)*d,rand(),4+rand()**2*13,rand(),rand());
+}
+batch(tree,data,goldLight+`flare=1.;c=mix(champ,vec3(.55,.82,1.),step(.66,b))*(.34+1.54*pow(.5+.5*sin(5.*r+time*(1.+a*3.)),3.));`,4);
+// Lacquered baubles with a cool rim and reflected rectangular highlights.
+const balls=[],sphere=new T.SphereGeometry(1,24,16);
+for(let i=0;i<48;i++){
+ const y=.28+5.36*((i+.3)/48)**1.44, a=i*2.39996+g()*.39,d=rad(y)*.976+.03;
+ const ball=new T.Mesh(sphere,new T.ShaderMaterial({transparent:true,uniforms:{...U,red:{value:i%3===1?0:1}},
+ vertexShader:`varying vec3 n;void main(){n=normalMatrix*normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+ fragmentShader:defs+`uniform float red;varying vec3 n;
+ void main(){vec3 v=normalize(n);float edge=pow(1.-max(v.z,0.),2.);
+ vec3 base=mix(vec3(1.,.43,.045),vec3(.91,.004,.017),red);
+ base=mix(base,vec3(.018,.36,.83),ice*(1.-.72*red));
+ vec3 c=base*(.19+.91*max(0.,dot(v,normalize(vec3(.1,.8,.6))))+.54*exp(-13.*pow(abs(v.y+.57),2.)));
+ c+=vec3(.4,.68,1.)*edge*.54+vec3(2.7,2.5,2.2)*pow(max(0.,dot(v,normalize(vec3(-.37,.52,.75)))),46.);
+ c+=vec3(.48,.68,.95)*pow(max(0.,dot(v,normalize(vec3(.68,.5,.3)))),20.);
+ gl_FragColor=vec4(c,1.);}`}));
+ ball.position.set(cos(a)*d,y,sin(a)*d);ball.scale.setScalar(.056+.053*rand()*(1-y/9));tree.add(ball);balls.push([ball,y]);
+}
+// Faceted star, front and back.
+const starGeo=new T.BufferGeometry(),verts=[],colors=[];
+function ray(i){let a=pi/2+i*pi/5,r=i%2?.179:.415;return [r*cos(a),r*sin(a),0]}
+for(let k of [-1,1])for(let i=0;i<10;i++){
+ verts.push(0,0,k*.144,...ray(i),...ray(i+1));let f=i%2?.25:1.31;
+ colors.push(2.4,1.32,.17,f,f*.48,f*.14,f*1.13,f*.58,f*.32);
+}
+starGeo.setAttribute('position',new T.Float32BufferAttribute(verts,3));starGeo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+const star=new T.Mesh(starGeo,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));star.material.transparent=true;star.position.y=6.57;crown.add(star);
+batch(crown,[0,6.57,.17,0,116,0,0,0,6.57,.18,0,67,0,0],`flare=.68;c=vec3(1.,.64,.19)*(.061+.026*sin(time*2.));`,4);
+const heart=new T.Group();heart.position.y=7.235;crown.add(heart);
+data=[];
+for(let i=0;i<9900;i++){
+ let t=rand()*TAU,thin=i<4600?.010:.163;
+ let x=2.27*sin(t)**3,y=.097*(13*cos(t)-5*cos(2*t)-2*cos(3*t)-cos(4*t));
+ data.push(x+g()*thin,y+g()*thin,.245*sin(2*t)+g()*thin*2,rand(),1.35+rand()*1.7,t,thin);
+}
+batch(heart,data,`float streak=pow(max(0.,cos(3.*a-time*.95)),18.);
+c=mix(vec3(1.,.094,.34),vec3(.21,.74,1.),ice);
+c=mix(c,vec3(1.,.38,.075),gold);
+c*=mix(.37,.091,step(.04,b))*(.74+.26*sin(time*2.+r*13.)+streak);
+if(r>.983){s*=4.;flare=1.;c*=3.6;}
+p.z+=.07*sin(a*6.+time*.86);`,4);
+data=[];
+for(let i=0;i<11200;i++){
+ let a=TAU*rand(),l=rand(),d=(i%4===0?3.15+rand()*1.95:3.17+(i%7)*.24)+g()*.038;
+ data.push(cos(a)*d,.015,sin(a)*d,rand(),1+rand()*2,l,d);
+}
+batch(lake,data,`p.xz*=1.+.015*sin(time*.94+b*3.);
+c=mix(vec3(.065,.29,.73),vec3(.75,.32,.055),gold)*(.39+.83*r)*(.65+.35*cos(time*1.4-b*5.+p.x))*(1.-a*.65);`,2);
+data=[];
+for(let i=0;i<1600;i++)data.push(g()*15,rand()*13,rand()*15-7,rand(),1.35+rand()**4*5.8,rand(),rand());
+batch(scene,data,`p.y=mod(p.y-time*(.12+.31*a),13.)-2.;p.x+=.42*sin(time*.6+12.*r);
+c=vec3(.6,.79,1.)*(.13+.55*b)*(.64+.34*sin(time+45.*a));if(r>.95){flare=.5;s*=1.75;}`,6,false,true);
+let level=low?1:0,az=0,el=.115,zoom=1,da=0,de=0,dz=0,dist=16,theme=0;
+const pts=new Map();let anchor=0,moved=false,down=0;
+function resize(){
+ const w=innerWidth,h=innerHeight,r=w/h;cam.aspect=r;cam.updateProjectionMatrix();
+ dist=max(18.15,9.94/r);
+ const cap=[2.25e6,1.18e6,740000,430000][level], dpr=min(devicePixelRatio||1,[touch?1.85:1.6,1.5,1.24,1][level],sqrt(cap/(w*h)));
+ const W=Math.round(w*dpr),H=Math.round(h*dpr);renderer.setSize(W,H,false);
+ composer.setSize(W,H);bloom.setSize(Math.round(W*(level>1?.48:.72)),Math.round(H*(level>1?.48:.72)));finish.uniforms.stepUV.value.set(1/W,1/H);
+ tree.scale.x=tree.scale.z=lake.scale.x=lake.scale.z=min(1,max(.875,r*1.42));U.ratio.value=r;U.px.value=H/930;
+ const factor=[1,.78,.60,.46][level]*(touch?.85:1);
+ groups.forEach(([geo,n])=>geo.setDrawRange(0,Math.floor(n*factor)));U.density.value=pow(1/factor,.68);
+}
+addEventListener('resize',resize);resize();
+function gap(){let [a,b]=pts.values();return Math.hypot(a.x-b.x,a.y-b.y)}
+canvas.onpointerdown=e=>{if(canvas.hasPointerCapture&&e.isTrusted)canvas.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pts.size===2)anchor=gap();moved=pts.size>1;down=performance.now()};
+canvas.onpointermove=e=>{
+ const v=pts.get(e.pointerId);if(!v)return;
+ const dx=e.clientX-v.x,dy=e.clientY-v.y;v.x=e.clientX;v.y=e.clientY;
+ if(abs(dx)+abs(dy)>1)moved=true;
+ if(pts.size===1){da-=dx*.008;de+=dy*.002}
+ if(pts.size===2){let d=gap();if(d&&anchor)dz+=Math.log(anchor/d);anchor=d}
+};
+canvas.onpointercancel=e=>pts.delete(e.pointerId);
+canvas.onpointerup=e=>{pts.delete(e.pointerId);if(!moved&&pts.size===0&&performance.now()-down<370)hideUI(false)};
+canvas.addEventListener('wheel',e=>{e.preventDefault();dz+=max(-.25,min(.25,e.deltaY*.001))},{passive:false});
+document.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
+function hideUI(on){nav.classList.toggle('off',on);nav.inert=on}
+document.querySelector('#hide').onclick=()=>hideUI(true);
+document.querySelector('#theme').onclick=e=>{
+ theme=(theme+1)%3;
+ nav.querySelector('span').textContent=['极光夜','冰蓝雪','暖金灯'][theme];nav.querySelector('i').style.background=['','linear-gradient(135deg,#fff,#42a0ff)','linear-gradient(135deg,#fff9c5,#ff9b40)'][theme];
+};
+addEventListener('keydown',e=>{if(e.key==='Escape')hideUI(false);if(e.key.toLowerCase()==='h')hideUI(!nav.classList.contains('off'))});
+canvas.addEventListener('webglcontextrestored',()=>location.reload());
+let time=0,prev=performance.now(),sample=0,frames=0,slow=0;
+function tick(now){
+ const dt=min(.075,(now-prev)*.001);prev=now;time+=dt;U.time.value=time;
+ const k=1-exp(-9*dt);
+ az+=da*k+(pts.size?0:dt*.038);el=min(.32,max(.045,el+de*k));zoom=min(1.62,max(.51,zoom*exp(dz*k)));
+ da*=1-k;de*=1-k;dz*=1-k;
+ U.ice.value+=((theme===1?1:0)-U.ice.value)*k*.48;U.gold.value+=((theme===2?1:0)-U.gold.value)*k*.48;
+ const d=dist*zoom;
+ const greeting=document.getElementById('greeting');
+ if(greeting)greeting.style.opacity=min(1,max(0,(zoom-.925)*16)).toFixed(2);
+ cam.position.set(sin(az)*cos(el)*d,3.65+sin(el)*d,cos(az)*cos(el)*d);cam.lookAt(0,3.65,0);
+ U.turn.value=az;U.line.value=.5-5.3/dist+(el-.115)*.48;
+ tree.rotation.y=-time*.091;lake.rotation.y=time*.026;
+ crown.rotation.y=az;star.rotation.y=.82*sin(time*.65);star.rotation.z=.058*sin(time*.78);
+ heart.scale.setScalar(1+.017*sin(time*1.76)+.005*sin(time*3.52));
+ for(let [b,y] of balls)b.position.y=y+.021*sin(time*1.28+y*7);
+ composer.render();
+ if(time>1.5&&level<3&&!document.hidden){
+ sample+=dt;frames++;if(sample>1.8){slow=frames/sample<29?slow+1:0;if(slow>=2){level++;resize();slow=0}frames=sample=0}}
+ requestAnimationFrame(tick)
+}
+requestAnimationFrame(tick);
+}
+</script>
+<style>
+#greeting{position:fixed;bottom:calc(2.6% + env(safe-area-inset-bottom)*.35);left:50%;transform:translateX(-50%);white-space:nowrap;pointer-events:none;font:italic 500 clamp(23px,min(7vw,4.6vh),65px)/1.2 "Edwardian Script ITC","Snell Roundhand","Palatino Linotype",Georgia,serif;color:#ffdfa1;text-shadow:0 0 14px #ffb35088;letter-spacing:.03em}
+@media(max-aspect-ratio: 3/5){#greeting{bottom:clamp(2.3%, 39% - 62vw, 16%);font-size:8.2vw}}@media(max-height:510px){#greeting{font-size:5.1vh;bottom:1%}nav{top:8px}}#greeting:before,#greeting:after{content:'✦';font:normal .45em serif;margin:0 1.1em;vertical-align:middle}
+</style>
+<div id="greeting">Merry Christmas</div>
+</body></html>
