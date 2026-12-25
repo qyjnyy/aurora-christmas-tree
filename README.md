@@ -1,6 +1,6 @@
 # Aurora Christmas Tree · 极光圣诞树
 
-[打开有声版](https://aurora-noel-v7j3.mossydrape128.chatgpt.site)
+[打开有声版](https://qyjnyy.github.io/aurora-christmas-tree/)
 
 雪山、湖面和流动的极光围绕着一棵由冰蓝粒子组成的圣诞树。拖动可以从不同角度看金色光带和树上的彩球。轻点画面或右上角的音符，听一段 48 秒的冬夜配乐。
 
